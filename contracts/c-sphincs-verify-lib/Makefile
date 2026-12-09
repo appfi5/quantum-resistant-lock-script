@@ -34,7 +34,7 @@ CFLAGS := -Os -g \
 	-nostdinc -nostdlib -nostartfiles \
 	-I ../../deps/ckb-c-stdlib -I ../../deps/ckb-c-stdlib/libc \
 	-I ../../deps/sphincsplus/ref -I . \
-	-DPARAMS=sphincs-sha2-128s -DCKB_VM -DCKB_DECLARATION_ONLY \
+	-DPARAMS=sphincs-sha2-128s -DCKB_VM -DCKB_DECLARATION_ONLY -MMD -MP \
 	-fno-builtin-printf -fno-builtin-memcmp -fno-builtin-memcpy -fno-builtin-memset \
 	-Wall -Wno-unused-function -Wno-nonnull -Wno-nonnull-compare \
 	-Wno-unused-but-set-variable
@@ -72,7 +72,7 @@ all: $(LIB)
 
 # Everything compiles and links inside the container; only objcopy output
 # lands back on the host via the mounted volume.
-$(LIB): $(OBJS) sphincs.syms
+$(LIB): $(OBJS) sphincs.syms Makefile
 	docker run --rm -v "$(REPO_ROOT):/code" --workdir $(WORKDIR) $(DOCKER_IMAGE) \
 		bash -c 'set -e; $(RISCV_CC) $(CFLAGS) $(LDFLAGS) -o $(LIB) $(OBJS) && \
 		$(RISCV_OBJCOPY) --only-keep-debug $(LIB) $(LIB).debug && \
@@ -81,12 +81,12 @@ $(LIB): $(OBJS) sphincs.syms
 
 # .o files also build in-container (same toolchain for compile and link —
 # required for cross-machine data-hash reproducibility).
-build/sphincsplus/%.o: ../../deps/sphincsplus/ref/%.c
+build/sphincsplus/%.o: ../../deps/sphincsplus/ref/%.c Makefile
 	@mkdir -p $(dir $@)
 	docker run --rm -v "$(REPO_ROOT):/code" --workdir $(WORKDIR) $(DOCKER_IMAGE) \
 		$(RISCV_CC) $(CFLAGS) -c -o $@ $<
 
-build/sphincs_glue.o: sphincs_glue.c
+build/sphincs_glue.o: sphincs_glue.c Makefile
 	@mkdir -p $(dir $@)
 	docker run --rm -v "$(REPO_ROOT):/code" --workdir $(WORKDIR) $(DOCKER_IMAGE) \
 		$(RISCV_CC) $(CFLAGS) -c -o $@ $<
@@ -109,3 +109,8 @@ host-test: sphincs_glue.c tests/host_verify_test.c $(SPX_SRCS)
 		$(SPX_SRCS) sphincs_glue.c tests/host_verify_test.c \
 		-o build/host_verify_test
 	./build/host_verify_test
+
+# Auto-generated header dependencies (-MMD -MP). Paths are relative and
+# identical inside/outside the container (same workdir), so the .d files
+# are portable across the docker boundary.
+-include $(SPX_OBJS:.o=.d) build/sphincs_glue.d

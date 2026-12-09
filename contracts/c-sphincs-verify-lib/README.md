@@ -17,12 +17,19 @@ int verify_signature(const uint8_t *sig, size_t siglen,
 ## Build / test
 
 ```sh
-make            # → build/sphincs_verify_lib (~15KB, ET_DYN, single export)
-make host-test  # native smoke test through the glue interface (ASan+UBSan)
+make            # → build/sphincs_verify_lib (ET_DYN, single export) — runs
+                #   INSIDE docker (nervos/ckb-riscv-gnu-toolchain, pinned digest)
+make host-test  # native smoke test, no docker (ASan+UBSan, 14 checks)
 ```
 
 Requires `deps/sphincsplus` and `deps/ckb-c-stdlib` submodules
-(`git submodule update --init`). Toolchain notes in the Makefile header.
+(`git submodule update --init`) and a running Docker daemon for `make`.
+The riscv build is fully containerized with the same toolchain
+ckb-miscellaneous-scripts uses: GNU ld's default segment layout keeps the
+executable PT_LOAD page-aligned, which ckb-std's dlopen requires (see the
+Makefile header for the InvalidInstruction analysis); pinning the whole
+toolchain by image digest is also what makes cross-machine data-hash
+reproducibility meaningful.
 
 ## Design
 
@@ -130,14 +137,17 @@ invariant and run the dlopen-chain KAT before deploying.
 ### E. Cross-machine reproducibility (before any mainnet deployment)
 
 The multisig deployment flow requires all signers to compile the same
-commit and agree on `data_hash`. Record the toolchain (clang version,
-lld source) alongside each release; a clang upgrade can change the ELF
-and therefore the hash even with identical sources. Verify on every
-signer machine:
+commit and agree on `data_hash`. The build is fully containerized with a
+digest-pinned image, so the toolchain is reproducible by construction;
+what still varies across machines: Docker/engine versions affecting
+filesystem timestamps baked into the archive (none today — the build
+does not embed timestamps) and the image digest recorded in the Makefile.
+Verify on every signer machine:
 
 ```sh
 make clean && make && make host-test
-sha256sum build/sphincs_verify_lib   # or blake2b with ckb-default-hash
+# compare the blake2b with ckb-default-hash personalization (see SOP intro)
 ```
 
-and require equality before signing.
+and require equality before signing. A change of the pinned image digest
+in the Makefile is a toolchain change — treat it as a release event.

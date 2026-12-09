@@ -57,7 +57,12 @@ SPX_SRCS := \
 	../../deps/sphincsplus/ref/address.c \
 	../../deps/sphincsplus/ref/merkle.c
 
-OBJS := $(patsubst %.c,build/%.o,$(SPX_SRCS)) build/sphincs_glue.o
+# P2 fix (follow-up review 2026-12-09): object paths MUST stay inside
+# build/ — naive `build/%.o: %.c` on `../../deps/...` sources expands to
+# build/../../deps/... which escapes to contracts/deps/ and survives
+# `make clean`, mixing stale objects into later links. Map explicitly.
+SPX_OBJS := $(patsubst ../../deps/sphincsplus/ref/%.c,build/sphincsplus/%.o,$(SPX_SRCS))
+OBJS := $(SPX_OBJS) build/sphincs_glue.o
 
 LIB := build/sphincs_verify_lib
 
@@ -76,7 +81,7 @@ $(LIB): $(OBJS) sphincs.syms
 
 # .o files also build in-container (same toolchain for compile and link —
 # required for cross-machine data-hash reproducibility).
-build/%.o: %.c
+build/sphincsplus/%.o: ../../deps/sphincsplus/ref/%.c
 	@mkdir -p $(dir $@)
 	docker run --rm -v "$(REPO_ROOT):/code" --workdir $(WORKDIR) $(DOCKER_IMAGE) \
 		$(RISCV_CC) $(CFLAGS) -c -o $@ $<
